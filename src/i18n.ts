@@ -8,9 +8,7 @@ const dict = {
     structureHeight: '目標高度（公尺）',
     sun: '太陽',
     moon: '月亮',
-    noAlignment: '這天沒有可用的對齊時段',
-    tooLow: '天體太低',
-    noSolution: '此時刻無解（太近或超過 30 km）',
+    noAlignment: '這天 {km} km 內沒有可用的對齊時段',
     occludedNote: '灰色虛線＝視線被地形擋住',
     approxBadge: '無高程資料・概算',
     distance: '距離',
@@ -43,9 +41,7 @@ const dict = {
     structureHeight: 'ターゲットの高さ（m）',
     sun: '太陽',
     moon: '月',
-    noAlignment: 'この日は重なりが起きません',
-    tooLow: '天体が低すぎ',
-    noSolution: 'この時刻は解なし（近すぎ or 30 km 超）',
+    noAlignment: 'この日は {km} km 以内で重なりが起きません',
     occludedNote: 'グレー破線＝地形で視線が遮られる区間',
     approxBadge: '標高データなし・概算',
     distance: '距離',
@@ -78,9 +74,7 @@ const dict = {
     structureHeight: 'Target height (m)',
     sun: 'Sun',
     moon: 'Moon',
-    noAlignment: 'No alignment possible on this date',
-    tooLow: 'Body too low',
-    noSolution: 'No solution at this time (too close or beyond 30 km)',
+    noAlignment: 'No alignment within {km} km on this date',
     occludedNote: 'Gray dashes = sightline blocked by terrain',
     approxBadge: 'No elevation data — approximate',
     distance: 'Distance',
@@ -112,8 +106,10 @@ export type StrKey = keyof (typeof dict)['en'];
 
 let lang: Lang = (localStorage.getItem('lang') as Lang) || 'zh-TW';
 
-export function t(key: StrKey): string {
-  return dict[lang][key];
+/** Translate; `{name}` placeholders are filled from `vars`. */
+export function t(key: StrKey, vars?: Record<string, string | number>): string {
+  const s: string = dict[lang][key];
+  return vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s;
 }
 
 export function getLang(): Lang {

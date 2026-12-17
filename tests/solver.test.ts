@@ -186,7 +186,7 @@ describe('end-to-end with real ephemeris', () => {
     // must equal the moon's lower limb altitude as seen from that spot
     // (bottom-touch mode)
     const tipAlt = apparentAltitude(cfg.eyeHeight, STRUCT.height, sol.spot!.d);
-    expect(tipAlt).toBeCloseTo(bodyAltFrom(usable!, sol.spot!.d, true) - usable!.semidia, 2);
+    expect(tipAlt).toBeCloseTo(bodyAltFrom(usable!, sol.spot!.d, true, -usable!.semidia), 2);
     expect(sol.spot!.bodyAlt).toBeCloseTo(bodyAltFrom(usable!, sol.spot!.d, true), 9);
     // and the spot must sit on the back-azimuth ray
     expect(distanceM(STRUCT, sol.spot!)).toBeCloseTo(sol.spot!.d, 0);

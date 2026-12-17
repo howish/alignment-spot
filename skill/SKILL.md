@@ -37,7 +37,10 @@ alignspot solve --target 35.6586,139.7454 --height 333 --date 2026-12-20 [--time
 ```
 
 `trace[]`: `time` (local ISO with offset), `az`, `alt`, `semidia`, `spot`
-{lat, lon, d_m, occluded}. `--time HH:MM` fills `selected` (nearest instant)
+{lat, lon, d_m, occluded, body_alt}. Frames: `az`/`alt` are the body as seen
+AT THE TARGET (refracted); `spot.body_alt` is the disk centre as seen from
+that spot (observer frame, ≈ `alt` − 0.009°/km, refracted there) — quote
+`spot.body_alt` to a photographer. `--time HH:MM` fills `selected` (nearest instant)
 and puts that time in the share link. `--all` adds every crossing per instant
 (hilly terrain). `--step MIN` coarsens sampling (default 1, like the app).
 
@@ -53,7 +56,11 @@ instant the body's azimuth crosses the line; + = body too high, observer
 should move closer), `disk_touches_tip`, `blocked` (terrain hides the tip),
 `app_spot_offset_m` (where the app puts the exact spot along the same ray,
 relative to the observer; + = farther from the target), `share_url`.
-`observer` gives distance, tip apparent altitude, required body azimuth.
+`body_alt` is the disk centre seen from the observer. `observer` gives
+distance, `bearing_to_target` (compass direction to aim from the observer),
+tip apparent altitude, and `required_body_az` (the body's azimuth measured
+at the target — differs from `bearing_to_target` by meridian convergence,
+~0.6° at 114 km; don't mix them).
 Default range: today .. +30 days in the target's timezone.
 
 Common flags: `--mode bottom|center` (default bottom = diamond-Fuji: disk

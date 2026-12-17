@@ -94,13 +94,15 @@ export function tiltDeg(d: number): number {
 }
 
 /**
- * Body altitude (deg) seen by an observer d meters from the structure on the
- * back-azimuth ray: the geometric altitude lowered by the central angle, then
- * refracted for that observer when enabled.
+ * Apparent altitude (deg) of a point on the body — its centre, or a limb at
+ * `limb` = ±semidiameter — seen by an observer d meters from the structure on
+ * the back-azimuth ray: the geometric altitude lowered by the central angle,
+ * offset to the limb, then refracted at THAT altitude when enabled (near the
+ * horizon the lower limb is lifted ~0.02° more than the centre).
  */
-export function bodyAltFrom(body: BodySample, d: number, refraction: boolean): number {
-  if (body.altGeo === undefined) return body.alt - tiltDeg(d); // synthetic sample
-  const geo = body.altGeo - tiltDeg(d);
+export function bodyAltFrom(body: BodySample, d: number, refraction: boolean, limb = 0): number {
+  if (body.altGeo === undefined) return body.alt - tiltDeg(d) + limb; // synthetic sample
+  const geo = body.altGeo - tiltDeg(d) + limb;
   return refraction ? refract(geo) : geo;
 }
 
@@ -126,26 +128,20 @@ const curvK = (cfg: SolverConfig) => (cfg.refraction ? REFRACTION_K : 0);
 
 /**
  * Distances along the profile where the structure tip's apparent altitude
- * equals the body reference altitude (bodyAlt[i] + offset, both in the
- * observer's frame at sample i) — descending and ascending crossings, since
- * valleys make the apparent altitude non-monotonic. Linear interpolation
- * between profile samples — the 50 m grid matches the DEM resolution, so
- * refining further would be noise.
+ * equals a body reference altitude (refAlt[i]: centre or a limb, apparent,
+ * in the observer's frame at sample i) — descending and ascending crossings,
+ * since valleys make the apparent altitude non-monotonic. Linear
+ * interpolation between profile samples — the 50 m grid matches the DEM
+ * resolution, so refining further would be noise.
  */
-function findCrossings(
-  profile: Profile,
-  baseElev: number,
-  cfg: SolverConfig,
-  bodyAlt: number[],
-  offset: number,
-): number[] {
+function findCrossings(profile: Profile, baseElev: number, cfg: SolverConfig, refAlt: number[]): number[] {
   const tipH = baseElev + cfg.structure.height;
   const k = curvK(cfg);
   const out: number[] = [];
   let prev: number | null = null;
   for (let i = 1; i < profile.d.length; i++) {
     const obsH = profile.elev[i] + cfg.eyeHeight;
-    const f = apparentAltitude(obsH, tipH, profile.d[i], k) - (bodyAlt[i] + offset);
+    const f = apparentAltitude(obsH, tipH, profile.d[i], k) - refAlt[i];
     if (prev !== null && ((prev > 0 && f <= 0) || (prev < 0 && f >= 0))) {
       const frac = Math.abs(prev) / Math.abs(prev - f);
       out.push(profile.d[i - 1] + frac * (profile.d[i] - profile.d[i - 1]));
@@ -182,13 +178,25 @@ const tooLow = (body: BodySample): InstantSolution => ({
   approximate: false,
 });
 
+/** Apparent altitudes per profile sample of the disk's centre and limbs (observer frame). */
+interface DiskAlts {
+  center: number[];
+  lower: number[];
+  upper: number[];
+}
+
+function diskAlts(cfg: SolverConfig, body: BodySample, profile: Profile): DiskAlts {
+  const at = (limb: number) => profile.d.map((d) => bodyAltFrom(body, d, cfg.refraction, limb));
+  return { center: at(0), lower: at(-body.semidia), upper: at(body.semidia) };
+}
+
 /** Solve one instant against an already-marched terrain profile. */
 function solveFromProfile(
   cfg: SolverConfig,
   body: BodySample,
   backAz: number,
   profile: Profile,
-  bodyAlt: number[],
+  disk: DiskAlts,
 ): InstantSolution {
   const base: Omit<InstantSolution, 'status' | 'spot' | 'all' | 'tolerance' | 'approximate'> = {
     t: body.t,
@@ -198,10 +206,8 @@ function solveFromProfile(
   };
   const baseElev = profile.elev[0];
 
-  // Where the disk's reference point sits on the tip…
-  const refOffset = cfg.mode === 'bottom-touch' ? -body.semidia : 0;
-  // …and the full range where any part of the disk still touches the tip.
-  const crossings = findCrossings(profile, baseElev, cfg, bodyAlt, refOffset);
+  // Where the disk's reference point (lower limb or centre) sits on the tip…
+  const crossings = findCrossings(profile, baseElev, cfg, cfg.mode === 'bottom-touch' ? disk.lower : disk.center);
   if (crossings.length === 0) {
     return { ...base, status: 'no-solution', spot: null, all: [], tolerance: null, approximate: profile.approximate };
   }
@@ -220,8 +226,9 @@ function solveFromProfile(
   const primaryD = all[0].d;
   const nearestTo = (arr: number[], ref: number): number | null =>
     arr.length ? arr.reduce((a, b) => (Math.abs(b - ref) < Math.abs(a - ref) ? b : a)) : null;
-  const hi = nearestTo(findCrossings(profile, baseElev, cfg, bodyAlt, body.semidia), primaryD);
-  const lo = nearestTo(findCrossings(profile, baseElev, cfg, bodyAlt, -body.semidia), primaryD);
+  // …and the full range where any part of the disk still touches the tip.
+  const hi = nearestTo(findCrossings(profile, baseElev, cfg, disk.upper), primaryD);
+  const lo = nearestTo(findCrossings(profile, baseElev, cfg, disk.lower), primaryD);
   const tolerance =
     hi !== null && lo !== null ? { dMin: Math.min(hi, lo), dMax: Math.max(hi, lo) } : null;
 
@@ -307,9 +314,9 @@ export async function solveInstantHeights(
   if (body.alt <= cfg.minBodyAlt) return heights.map(() => tooLow(body));
   const backAz = normalizeAz(body.az + 180);
   const profile = await marchProfile(cfg, backAz, dem);
-  const bodyAlt = profile.d.map((d) => bodyAltFrom(body, d, cfg.refraction));
+  const disk = diskAlts(cfg, body, profile);
   return heights.map((h) =>
-    solveFromProfile({ ...cfg, structure: { ...cfg.structure, height: h } }, body, backAz, profile, bodyAlt),
+    solveFromProfile({ ...cfg, structure: { ...cfg.structure, height: h } }, body, backAz, profile, disk),
   );
 }
 

@@ -418,7 +418,7 @@ function onSolutions(): void {
     mapH.setSpot(null, false);
     mapH.setBranchSpots([]);
     slider.disabled = true;
-    $('status').textContent = solutions.length ? t('noAlignment') : '';
+    $('status').textContent = solutions.length ? t('noAlignment', { km: state.maxDistance / 1000 }) : '';
     $('detail').classList.add('hidden');
     return;
   }

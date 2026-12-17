@@ -4,7 +4,7 @@
 import { configFor, solveWindow, structureElevation, type WindowRequest } from '../src/core';
 import type { ElevationSampler } from '../src/dem';
 import { bodySample, sampleDay, type BodyKind } from '../src/ephemeris';
-import { destination, type LatLon } from '../src/geo';
+import { bearing, destination, type LatLon } from '../src/geo';
 import { SEARCH_RANGES, shareUrl, type ShareState } from '../src/share';
 import {
   bodyAltFrom,
@@ -274,9 +274,12 @@ export async function whenCmd(opts: WhenOpts, dem: ElevationSampler) {
       const t = (lo + hi) / 2;
       const b = sample(t);
       if (b.alt <= cfg.minBodyAlt) continue;
-      // body as the observer sees it (same frame conversion as the solver)
+      // disk centre and limbs as the observer sees them (same frame
+      // conversion and per-limb refraction as the solver)
       const altObs = bodyAltFrom(b, sl.d, cfg.refraction);
-      const ref = opts.mode === 'bottom-touch' ? altObs - b.semidia : altObs;
+      const lower = bodyAltFrom(b, sl.d, cfg.refraction, -b.semidia);
+      const upper = bodyAltFrom(b, sl.d, cfg.refraction, b.semidia);
+      const ref = opts.mode === 'bottom-touch' ? lower : altObs;
       const miss = ref - sl.tipAlt;
 
       // cross-check with the app's own per-instant solve along this ray
@@ -296,7 +299,7 @@ export async function whenCmd(opts: WhenOpts, dem: ElevationSampler) {
         az: r(b.az, 4),
         body_alt: r(altObs, 4),
         semidia: r(b.semidia, 4),
-        disk_touches_tip: Math.abs(altObs - sl.tipAlt) <= b.semidia,
+        disk_touches_tip: lower <= sl.tipAlt && sl.tipAlt <= upper,
         blocked: sl.occluded,
         app_spot_offset_m: offset,
         share_url: shareUrl(opts.base, {
@@ -328,7 +331,11 @@ export async function whenCmd(opts: WhenOpts, dem: ElevationSampler) {
       ground_elev_m: r(sl.obsElev, 1),
       eye_m: opts.eye,
       distance_m: r(sl.d, 1),
-      bearing_to_target: r((sl.backAz + 180) % 360, 4),
+      /** compass bearing from the observer toward the target (where to aim) */
+      bearing_to_target: r(bearing(opts.at, opts.target), 4),
+      /** body azimuth as seen at the target that puts the observer on the ray
+       *  (differs from bearing_to_target by meridian convergence; seen from
+       *  the observer the body is then exactly at bearing_to_target) */
       required_body_az: r(sl.bodyAz, 4),
       tip_apparent_alt_deg: r(sl.tipAlt, 4),
       blocked: sl.occluded,

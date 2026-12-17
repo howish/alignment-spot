@@ -95,6 +95,21 @@ describe('observer frame: against the real ephemeris at the observer', () => {
     });
   }
 
+  it('refracts each limb at its own altitude (lower limb lifted more near the horizon)', () => {
+    const s = bodySample('sun', new Date('2027-01-02T07:26:54Z'), T.lat, T.lon, 0, true);
+    const d = 114453;
+    const geo = s.altGeo! - tiltDeg(d);
+    const lower = bodyAltFrom(s, d, true, -s.semidia);
+    expect(lower).toBeCloseTo(refract(geo - s.semidia), 12);
+    expect(bodyAltFrom(s, d, true, s.semidia)).toBeCloseTo(refract(geo + s.semidia), 12);
+    // the old shortcut (refract the centre, then subtract) underestimates the
+    // lower limb by ~0.02° at this ~1.5° altitude
+    const shortcut = bodyAltFrom(s, d, true) - s.semidia;
+    expect(lower - shortcut).toBeGreaterThan(0.01);
+    expect(lower - shortcut).toBeLessThan(0.04);
+    expect(bodyAltFrom(s, d, false, -s.semidia)).toBeCloseTo(geo - s.semidia, 12);
+  });
+
   it('refraction at d = 0 reproduces the sample exactly', () => {
     const s = bodySample('sun', new Date('2027-01-02T07:26:54Z'), T.lat, T.lon, 3750, true);
     expect(bodyAltFrom(s, 0, true)).toBeCloseTo(s.alt, 12);
@@ -151,5 +166,21 @@ describe('Diamond Fuji regression (published predictions)', () => {
     expect(e.date).toBe('2027-01-02');
     expect(Math.abs(minutes(e.time) - (16 * 60 + 27))).toBeLessThanOrEqual(1);
     expect(e.abs_miss_deg).toBeLessThan(0.06);
+  });
+
+  it('reports the observer→target compass bearing, distinct from the at-target body azimuth', async () => {
+    const at = { lat: 35.8752, lon: 139.824 };
+    const w = await whenCmd(
+      { ...fuji, height: 3776, eye: 3.6, at, from: '2027-01-02', to: '2027-01-02', limit: 1 },
+      flat,
+    );
+    expect(w.observer.bearing_to_target).toBeCloseTo(bearing(at, fuji.target), 4);
+    expect(w.observer.bearing_to_target).toBeCloseTo(240.32, 1);
+    // meridian convergence: ~0.64° between the two at 114 km
+    expect(Math.abs(w.observer.bearing_to_target - w.observer.required_body_az)).toBeGreaterThan(0.5);
+    // ...and the body, seen from the observer, sits on bearing_to_target
+    const e = w.events[0];
+    const fromObs = bodySample('sun', new Date(e.t_ms), at.lat, at.lon, 0, false);
+    expect(Math.abs(wrap180(fromObs.az - w.observer.bearing_to_target))).toBeLessThan(0.002);
   });
 });
