@@ -24,7 +24,8 @@ so if missing). Output is JSON; add `--text` for a short human summary.
   ground (min 1 m). Use it for summits — the DEM already contains the
   mountain, so `--height 3776` on Mt Fuji would put the tip at ~7.5 km.
 - Output `target` echoes `ground_elev_m`, `height_m`, `tip_asl_m`; share links
-  carry `height_m`.
+  carry `height_m`. A `--tip-asl` at or below the DEM ground is clamped to
+  1 m and reported in the JSON `warnings` array (and on stderr) — check it.
 
 ## Commands
 
