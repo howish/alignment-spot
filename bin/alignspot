@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Self-locating wrapper: works from any install path or through symlinks
+# (e.g. ~/.claude/skills/alignspot -> <repo>/skill).
+set -euo pipefail
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
+TSX="$ROOT/node_modules/.bin/tsx"
+if [ ! -x "$TSX" ]; then
+  echo "alignspot: dependencies missing — run 'npm install' in $ROOT" >&2
+  exit 1
+fi
+exec "$TSX" "$ROOT/cli/alignspot.ts" "$@"

@@ -3,7 +3,7 @@
 
 import type { ElevationSampler } from './dem';
 import type { BodySample } from './ephemeris';
-import { apparentAltitude, destination, normalizeAz, REFRACTION_K, type LatLon } from './geo';
+import { apparentAltitude, bearing, destination, distanceM, normalizeAz, REFRACTION_K, type LatLon } from './geo';
 
 export type AlignMode = 'bottom-touch' | 'center';
 
@@ -178,6 +178,54 @@ function solveFromProfile(cfg: SolverConfig, body: BodySample, backAz: number, p
     spot: all[0],
     all,
     tolerance,
+    approximate: profile.approximate,
+  };
+}
+
+export interface Sightline {
+  /** bearing structure -> observer; the solver marches along this ray */
+  backAz: number;
+  /** body azimuth (as seen from the structure) that puts the observer on the ray */
+  bodyAz: number;
+  /** distance structure -> observer, meters */
+  d: number;
+  /** ground elevation at the structure and at the observer (profile-interpolated) */
+  baseElev: number;
+  obsElev: number;
+  /** apparent altitude of the tip from the observer, deg (same model as the solver) */
+  tipAlt: number;
+  /** terrain blocks the sightline to the tip */
+  occluded: boolean;
+  approximate: boolean;
+}
+
+/**
+ * The fixed-observer view of the structure tip, computed from the same terrain
+ * march, curvature/refraction model and occlusion test the solver uses — the
+ * inverse question ("when does it align from HERE?") then reduces to
+ * comparing the body against `tipAlt` whenever its azimuth equals `bodyAz`.
+ */
+export async function observerSightline(
+  cfg: SolverConfig,
+  observer: LatLon,
+  dem: ElevationSampler,
+): Promise<Sightline> {
+  const backAz = bearing(cfg.structure, observer);
+  const d = distanceM(cfg.structure, observer);
+  const march = { ...cfg, maxDistance: Math.ceil(d / cfg.step) * cfg.step + cfg.step };
+  const profile = await marchProfile(march, backAz, dem);
+  const i = Math.min(Math.floor(d / cfg.step), profile.d.length - 2);
+  const frac = (d - profile.d[i]) / (profile.d[i + 1] - profile.d[i]);
+  const obsElev = profile.elev[i] + frac * (profile.elev[i + 1] - profile.elev[i]);
+  const baseElev = profile.elev[0];
+  return {
+    backAz,
+    bodyAz: normalizeAz(backAz - 180),
+    d,
+    baseElev,
+    obsElev,
+    tipAlt: apparentAltitude(obsElev + cfg.eyeHeight, baseElev + cfg.structure.height, d, curvK(cfg)),
+    occluded: isOccluded(profile, baseElev, march, d),
     approximate: profile.approximate,
   };
 }

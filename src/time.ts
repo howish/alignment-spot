@@ -16,7 +16,7 @@ export function tzAt(lat: number, lon: number): string {
 }
 
 /** Offset (ms) of `timeZone` from UTC at the given instant. */
-function tzOffsetMs(utcMs: number, timeZone: string): number {
+export function tzOffsetMs(utcMs: number, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     hour12: false,

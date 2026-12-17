@@ -34,4 +34,29 @@ npm test         # vitest
 npm run build    # typecheck + production build to dist/
 ```
 
+## Share links
+
+The address bar always holds the current view as a hash
+(`#t=LAT,LON&h=…&b=sun&d=YYYY-MM-DD&tm=HH:MM&…`, codec in `src/share.ts`);
+the 🔗 pill shares or copies it. Opening a link applies it for that session
+without overwriting your saved state until you interact.
+
+## Agent CLI
+
+`bin/alignspot` runs the app's own solver in Node (`cli/`, via `tsx`; DEM
+tiles cached in `~/.cache/alignspot/`):
+
+```bash
+bin/alignspot solve --target 35.6586,139.7454 --height 333 --date 2026-12-20 --text
+bin/alignspot when  --target 35.3606,138.7274 --tip-asl 3776 --at 35.8752,139.8240 --from 2026-12-26 --to 2027-01-04 --text
+```
+
+Every result includes a `share_url`. Agent docs: `skill/SKILL.md` (symlink
+the `skill/` dir as `~/.claude/skills/alignspot`).
+
+Model note: the body's azimuth/altitude is computed at the target, while the
+tip's apparent altitude is in the observer's horizon frame. The two horizons
+differ by the arc between them (≈0.009° per km: 0.27° at 30 km), so far spots
+come out closer than a fully observer-frame calculation would place them.
+
 Deployed to GitHub Pages via `.github/workflows/deploy.yml` on push to `main`.

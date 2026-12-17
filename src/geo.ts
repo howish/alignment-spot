@@ -39,6 +39,16 @@ export function distanceM(a: LatLon, b: LatLon): number {
   return 2 * EARTH_RADIUS * Math.asin(Math.sqrt(h));
 }
 
+/** Initial great-circle bearing (deg from north) from a toward b. */
+export function bearing(a: LatLon, b: LatLon): number {
+  const φ1 = a.lat * D2R;
+  const φ2 = b.lat * D2R;
+  const Δλ = (b.lon - a.lon) * D2R;
+  const y = Math.sin(Δλ) * Math.cos(φ2);
+  const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+  return normalizeAz(Math.atan2(y, x) * R2D);
+}
+
 /**
  * Apparent altitude (deg) of a point at height `targetH` above the ellipsoid,
  * seen from an observer at height `obsH`, horizontal distance `d` meters away.
