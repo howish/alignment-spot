@@ -45,7 +45,9 @@ export type ElevationSampler = (lat: number, lon: number, coarse?: boolean) => P
  * Tile-cached sampler. Failed tiles are remembered as null so a dead network
  * degrades to the flat-terrain fallback instead of hammering S3.
  */
-/** decoded tiles kept in RAM; 128 × 256 KB ≈ 32 MB ceiling (100 km rays span more tiles) */
+/** decoded tiles kept in RAM; 128 × 256 KB ≈ 32 MB ceiling. A full day at the
+ *  150 km range measured 55–98 distinct tiles (Fuji winter/summer, Tokyo), so
+ *  one solve never evicts its own tiles. */
 const MAX_CACHED_TILES = 128;
 
 /**

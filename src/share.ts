@@ -28,7 +28,8 @@ export interface ShareState {
   camera: { lng: number; lat: number; zoom: number };
 }
 
-export const SEARCH_RANGES = [30000, 50000, 100000];
+/** search ranges the app offers (settings select, share links), meters */
+export const SEARCH_RANGES = [30000, 50000, 100000, 150000];
 
 const fix = (v: number, dp: number) => {
   const s = v.toFixed(dp);

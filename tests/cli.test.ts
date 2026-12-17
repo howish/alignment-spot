@@ -3,7 +3,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { afterAll, describe, expect, it } from 'vitest';
-import { buildTrace, localIso, solveCmd, whenCmd, type CommonOpts } from '../cli/commands';
+import {
+  appRange,
+  buildTrace,
+  localIso,
+  rangeCovering,
+  solveCmd,
+  whenCmd,
+  type CommonOpts,
+} from '../cli/commands';
 import { createNodeTileLoader, decodePng } from '../cli/node-tiles';
 import { createTileSampler, TILE_SIZE, type TileLoader } from '../src/dem';
 import { sampleDay } from '../src/ephemeris';
@@ -112,6 +120,15 @@ describe('CLI output edge cases', () => {
     expect(new URL(w.events[0].share_url).hash).toContain('km=50');
     const s = await solveCmd({ ...common, rangeM: 40000, date: DATE, stepMin: 60, all: false }, dem);
     expect(new URL(s.share_url).hash).toContain('km=50');
+  });
+
+  it('rounds ranges up to the app set, 150 km at most', async () => {
+    expect([10000, 30000, 30001, 99999, 100001, 150000, 400000].map(appRange)).toEqual([
+      30000, 30000, 50000, 100000, 150000, 150000, 150000,
+    ]);
+    // a 114 km observer (Koshigaya -> Fuji) now fits the app's 150 km range
+    expect(rangeCovering(114453)).toBe(150000);
+    expect(rangeCovering(160000)).toBe(150000);
   });
 
   it('refuses a non-positive step instead of looping forever', async () => {

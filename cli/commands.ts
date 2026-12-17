@@ -72,7 +72,7 @@ function zoomFor(lat: number, spanM: number): number {
   return r(Math.min(Math.max(z, 3), 16), 2);
 }
 
-/** smallest app search range that covers `d` meters (the app offers 30/50/100 km) */
+/** smallest app search range that covers `d` meters (SEARCH_RANGES: 30/50/100/150 km) */
 export function rangeCovering(d: number): number {
   return SEARCH_RANGES.find((x) => x >= d + 100) ?? SEARCH_RANGES[SEARCH_RANGES.length - 1];
 }
@@ -333,7 +333,9 @@ export async function whenCmd(opts: WhenOpts, dem: ElevationSampler) {
       tip_apparent_alt_deg: r(sl.tipAlt, 4),
       blocked: sl.occluded,
       approximate: sl.approximate,
-      ...(sl.d > SEARCH_RANGES[SEARCH_RANGES.length - 1] ? { note: 'beyond the app’s 100 km search range' } : {}),
+      ...(sl.d > SEARCH_RANGES[SEARCH_RANGES.length - 1]
+        ? { note: `beyond the app’s ${SEARCH_RANGES[SEARCH_RANGES.length - 1] / 1000} km search range` }
+        : {}),
     },
     body: opts.kind,
     mode: opts.mode,

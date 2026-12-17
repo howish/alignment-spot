@@ -73,8 +73,9 @@ Hand the link to the user as-is.
 
 ## Caveats
 
-- The app searches at most 100 km; `when` still computes beyond that, but the
-  share link can't show a spot past 100 km (`observer.note` flags it).
+- The app searches at most 150 km (30/50/100/150); `when` still computes
+  beyond that, but the share link can't show a spot past 150 km
+  (`observer.note` flags it).
 - Body altitudes (`body_alt`, `spot.body_alt`) are as seen from the observer
   or spot, refracted. Matches published Diamond Fuji dates to the day
   (Skytree 2/3 & 11/8, Bunkyo Civic 2/1 & 11/10).

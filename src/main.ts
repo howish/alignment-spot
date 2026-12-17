@@ -4,7 +4,7 @@ import { getLang, LANGS, setLang, t } from './i18n';
 import { createMap } from './map';
 import type { InstantSolution } from './solver';
 import { wireSearch } from './search';
-import { decodeShare, encodeShare, type ShareState } from './share';
+import { decodeShare, encodeShare, SEARCH_RANGES, type ShareState } from './share';
 import { isoDate, isoDateInTz, shiftIsoDate, tzAt, zonedDayWindow } from './time';
 import type { SolveRequest } from './worker';
 import SolverWorker from './worker?worker';
@@ -73,7 +73,7 @@ function loadState(): AppState {
       mode: p.mode === 'center' ? 'center' : 'bottom-touch',
       eyeHeight: num(p.eyeHeight, def.eyeHeight),
       refraction: typeof p.refraction === 'boolean' ? p.refraction : true,
-      maxDistance: [30000, 50000, 100000].includes(p.maxDistance) ? p.maxDistance : def.maxDistance,
+      maxDistance: SEARCH_RANGES.includes(p.maxDistance) ? p.maxDistance : def.maxDistance,
       // resume on the saved date unless it's already in the past
       date: typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) && p.date >= isoDate(today) ? p.date : isoDate(today),
       timeOfDayMin:

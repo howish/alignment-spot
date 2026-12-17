@@ -74,6 +74,14 @@ describe('share link codec', () => {
     expect(decodeShare('h=1e999')).toEqual({});
   });
 
+  it('accepts every offered search range, including 150 km, and nothing else', () => {
+    for (const km of [30, 50, 100, 150]) {
+      expect(decodeShare(`km=${km}`)).toEqual({ maxDistance: km * 1000 });
+      expect(encodeShare({ maxDistance: km * 1000 })).toBe(`km=${km}`);
+    }
+    for (const km of ['0', '40', '120', '200', '-150', '150.5']) expect(decodeShare(`km=${km}`)).toEqual({});
+  });
+
   it('clamps a bar top below the height up to the height', () => {
     expect(decodeShare('h=80&hm=20')).toEqual({ height: 80, barMax: 80 });
   });
