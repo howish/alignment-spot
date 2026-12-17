@@ -54,9 +54,10 @@ bin/alignspot when  --target 35.3606,138.7274 --tip-asl 3776 --at 35.8752,139.82
 Every result includes a `share_url`. Agent docs: `skill/SKILL.md` (symlink
 the `skill/` dir as `~/.claude/skills/alignspot`).
 
-Model note: the body's azimuth/altitude is computed at the target, while the
-tip's apparent altitude is in the observer's horizon frame. The two horizons
-differ by the arc between them (≈0.009° per km: 0.27° at 30 km), so far spots
-come out closer than a fully observer-frame calculation would place them.
+Model note: the body is sampled once per instant at the target, then
+converted into each candidate observer's horizon frame: its geometric
+altitude drops by the target–observer central angle (≈0.009° per km) and is
+refracted at that altitude. Validated against published Diamond Fuji
+predictions (Skytree, Bunkyo Civic Center) in `tests/frame.test.ts`.
 
 Deployed to GitHub Pages via `.github/workflows/deploy.yml` on push to `main`.

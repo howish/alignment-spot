@@ -1,9 +1,29 @@
 // The align-spot solver. Pure async functions; elevation access is injected
 // so tests can run against synthetic terrain.
+//
+// Frames: the body is sampled once per instant at the structure, but every
+// comparison happens in the OBSERVER's horizon frame. An observer d meters
+// down the back-azimuth great circle has a local vertical tilted by the
+// central angle d/R away from the body, so the body stands d/R lower there
+// (exactly, for a body on the ray's great-circle plane — which is what the
+// back-azimuth condition means). Azimuth needs no correction: meridian
+// convergence turns the observer's bearing to the structure and the body's
+// azimuth by the same amount, so "body behind the tip" is still "body on the
+// ray". Refraction is re-applied at the observer's tilted altitude, since it
+// changes quickly near the horizon. See tests/solver.test.ts ("observer frame").
 
 import type { ElevationSampler } from './dem';
-import type { BodySample } from './ephemeris';
-import { apparentAltitude, bearing, destination, distanceM, normalizeAz, REFRACTION_K, type LatLon } from './geo';
+import { refract, type BodySample } from './ephemeris';
+import {
+  apparentAltitude,
+  bearing,
+  destination,
+  distanceM,
+  EARTH_RADIUS,
+  normalizeAz,
+  REFRACTION_K,
+  type LatLon,
+} from './geo';
 
 export type AlignMode = 'bottom-touch' | 'center';
 
@@ -15,10 +35,10 @@ export interface SolverConfig {
   maxDistance: number;
   /** coarse march step, meters */
   step: number;
-  /** ignore body positions at or below this altitude (deg) */
+  /** ignore body positions at or below this altitude (deg, at the structure) */
   minBodyAlt: number;
-  /** apply terrestrial refraction to the tip sightline (must match the
-   *  ephemeris refraction setting, or the comparison is asymmetric) */
+  /** apply refraction to the body (re-applied in each observer's frame) and
+   *  terrestrial refraction to the tip sightline */
   refraction: boolean;
 }
 
@@ -36,11 +56,14 @@ export interface Spot extends LatLon {
   d: number;
   /** terrain blocks the sightline from here to the structure tip */
   occluded: boolean;
+  /** body altitude as seen from this spot, deg (refracted if enabled) */
+  bodyAlt: number;
 }
 
 export interface InstantSolution {
   t: number;
   az: number;
+  /** body altitude at the structure, deg; each Spot carries its own */
   bodyAlt: number;
   semidia: number;
   status: 'ok' | 'body-too-low' | 'no-solution';
@@ -65,6 +88,22 @@ interface Profile {
 /** beyond this, coarse DEM tiles are plenty and keep long rays cheap */
 const FAR_DEM_DISTANCE = 25000;
 
+/** Central angle (deg) between the structure and a point d meters away. */
+export function tiltDeg(d: number): number {
+  return (d / EARTH_RADIUS) * (180 / Math.PI);
+}
+
+/**
+ * Body altitude (deg) seen by an observer d meters from the structure on the
+ * back-azimuth ray: the geometric altitude lowered by the central angle, then
+ * refracted for that observer when enabled.
+ */
+export function bodyAltFrom(body: BodySample, d: number, refraction: boolean): number {
+  if (body.altGeo === undefined) return body.alt - tiltDeg(d); // synthetic sample
+  const geo = body.altGeo - tiltDeg(d);
+  return refraction ? refract(geo) : geo;
+}
+
 async function marchProfile(
   cfg: SolverConfig,
   backAz: number,
@@ -87,19 +126,26 @@ const curvK = (cfg: SolverConfig) => (cfg.refraction ? REFRACTION_K : 0);
 
 /**
  * Distances along the profile where the structure tip's apparent altitude
- * equals targetAlt — both descending and ascending crossings, since valleys
- * make the apparent altitude non-monotonic. Linear interpolation between
- * profile samples — the 50 m grid matches the DEM resolution, so refining
- * further would be noise.
+ * equals the body reference altitude (bodyAlt[i] + offset, both in the
+ * observer's frame at sample i) — descending and ascending crossings, since
+ * valleys make the apparent altitude non-monotonic. Linear interpolation
+ * between profile samples — the 50 m grid matches the DEM resolution, so
+ * refining further would be noise.
  */
-function findCrossings(profile: Profile, baseElev: number, cfg: SolverConfig, targetAlt: number): number[] {
+function findCrossings(
+  profile: Profile,
+  baseElev: number,
+  cfg: SolverConfig,
+  bodyAlt: number[],
+  offset: number,
+): number[] {
   const tipH = baseElev + cfg.structure.height;
   const k = curvK(cfg);
   const out: number[] = [];
   let prev: number | null = null;
   for (let i = 1; i < profile.d.length; i++) {
     const obsH = profile.elev[i] + cfg.eyeHeight;
-    const f = apparentAltitude(obsH, tipH, profile.d[i], k) - targetAlt;
+    const f = apparentAltitude(obsH, tipH, profile.d[i], k) - (bodyAlt[i] + offset);
     if (prev !== null && ((prev > 0 && f <= 0) || (prev < 0 && f >= 0))) {
       const frac = Math.abs(prev) / Math.abs(prev - f);
       out.push(profile.d[i - 1] + frac * (profile.d[i] - profile.d[i - 1]));
@@ -137,7 +183,13 @@ const tooLow = (body: BodySample): InstantSolution => ({
 });
 
 /** Solve one instant against an already-marched terrain profile. */
-function solveFromProfile(cfg: SolverConfig, body: BodySample, backAz: number, profile: Profile): InstantSolution {
+function solveFromProfile(
+  cfg: SolverConfig,
+  body: BodySample,
+  backAz: number,
+  profile: Profile,
+  bodyAlt: number[],
+): InstantSolution {
   const base: Omit<InstantSolution, 'status' | 'spot' | 'all' | 'tolerance' | 'approximate'> = {
     t: body.t,
     az: body.az,
@@ -147,9 +199,9 @@ function solveFromProfile(cfg: SolverConfig, body: BodySample, backAz: number, p
   const baseElev = profile.elev[0];
 
   // Where the disk's reference point sits on the tip…
-  const targetAlt = cfg.mode === 'bottom-touch' ? body.alt - body.semidia : body.alt;
+  const refOffset = cfg.mode === 'bottom-touch' ? -body.semidia : 0;
   // …and the full range where any part of the disk still touches the tip.
-  const crossings = findCrossings(profile, baseElev, cfg, targetAlt);
+  const crossings = findCrossings(profile, baseElev, cfg, bodyAlt, refOffset);
   if (crossings.length === 0) {
     return { ...base, status: 'no-solution', spot: null, all: [], tolerance: null, approximate: profile.approximate };
   }
@@ -158,6 +210,7 @@ function solveFromProfile(cfg: SolverConfig, body: BodySample, backAz: number, p
     ...destination(cfg.structure, backAz, d),
     d,
     occluded: isOccluded(profile, baseElev, cfg, d),
+    bodyAlt: bodyAltFrom(body, d, cfg.refraction),
   });
   const all = crossings.map(toSpot);
 
@@ -167,8 +220,8 @@ function solveFromProfile(cfg: SolverConfig, body: BodySample, backAz: number, p
   const primaryD = all[0].d;
   const nearestTo = (arr: number[], ref: number): number | null =>
     arr.length ? arr.reduce((a, b) => (Math.abs(b - ref) < Math.abs(a - ref) ? b : a)) : null;
-  const hi = nearestTo(findCrossings(profile, baseElev, cfg, body.alt + body.semidia), primaryD);
-  const lo = nearestTo(findCrossings(profile, baseElev, cfg, body.alt - body.semidia), primaryD);
+  const hi = nearestTo(findCrossings(profile, baseElev, cfg, bodyAlt, body.semidia), primaryD);
+  const lo = nearestTo(findCrossings(profile, baseElev, cfg, bodyAlt, -body.semidia), primaryD);
   const tolerance =
     hi !== null && lo !== null ? { dMin: Math.min(hi, lo), dMax: Math.max(hi, lo) } : null;
 
@@ -203,7 +256,8 @@ export interface Sightline {
  * The fixed-observer view of the structure tip, computed from the same terrain
  * march, curvature/refraction model and occlusion test the solver uses — the
  * inverse question ("when does it align from HERE?") then reduces to
- * comparing the body against `tipAlt` whenever its azimuth equals `bodyAz`.
+ * comparing bodyAltFrom(body, d) against `tipAlt` whenever the body's
+ * azimuth equals `bodyAz`.
  */
 export async function observerSightline(
   cfg: SolverConfig,
@@ -241,7 +295,8 @@ export async function solveInstant(
 /**
  * Solve one instant for several structure heights at once. The terrain march
  * along the back-azimuth is height-independent, so the (DEM-bound) profile is
- * built once and reused — N heights cost barely more than one.
+ * built once and reused — N heights cost barely more than one. The body's
+ * observer-frame altitude per sample is likewise shared.
  */
 export async function solveInstantHeights(
   cfg: SolverConfig,
@@ -252,8 +307,9 @@ export async function solveInstantHeights(
   if (body.alt <= cfg.minBodyAlt) return heights.map(() => tooLow(body));
   const backAz = normalizeAz(body.az + 180);
   const profile = await marchProfile(cfg, backAz, dem);
+  const bodyAlt = profile.d.map((d) => bodyAltFrom(body, d, cfg.refraction));
   return heights.map((h) =>
-    solveFromProfile({ ...cfg, structure: { ...cfg.structure, height: h } }, body, backAz, profile),
+    solveFromProfile({ ...cfg, structure: { ...cfg.structure, height: h } }, body, backAz, profile, bodyAlt),
   );
 }
 

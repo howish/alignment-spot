@@ -75,6 +75,6 @@ Hand the link to the user as-is.
 
 - The app searches at most 100 km; `when` still computes beyond that, but the
   share link can't show a spot past 100 km (`observer.note` flags it).
-- The model evaluates the body's altitude at the target, not at the observer
-  (see the README's model notes); the CLI reproduces the app exactly,
-  including that.
+- Body altitudes (`body_alt`, `spot.body_alt`) are as seen from the observer
+  or spot, refracted. Matches published Diamond Fuji dates to the day
+  (Skytree 2/3 & 11/8, Bunkyo Civic 2/1 & 11/10).

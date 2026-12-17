@@ -479,7 +479,7 @@ function renderInstant(): void {
     $('detail').classList.remove('hidden');
     $('detail-text').innerHTML =
       `<b>${time}</b> · ${t('distance')} ${km} km · ` +
-      `${t('azimuth')} ${azBody}° (${compass(s.az)}) · ${t('bodyAlt')} ${s.bodyAlt.toFixed(1)}°` +
+      `${t('azimuth')} ${azBody}° (${compass(s.az)}) · ${t('bodyAlt')} ${s.spot.bodyAlt.toFixed(1)}°` +
       (s.spot.occluded ? ` · <span class="warn">${t('occludedNote')}</span>` : '');
     ($('nav-link') as unknown as HTMLAnchorElement).href =
       `https://www.google.com/maps/dir/?api=1&destination=${s.spot.lat.toFixed(6)},${s.spot.lon.toFixed(6)}`;

@@ -9,7 +9,7 @@ function ok(t: number, az: number, d: number, occluded = false): InstantSolution
     bodyAlt: 5,
     semidia: 0.25,
     status: 'ok',
-    spot: { lat: 24.0, lon: 121.0 + d / 100000, d, occluded },
+    spot: { lat: 24.0, lon: 121.0 + d / 100000, d, occluded, bodyAlt: 5 },
     all: [],
     tolerance: { dMin: d - 50, dMax: d + 50 },
     approximate: false,
@@ -75,7 +75,7 @@ describe('buildBandGeometry', () => {
 import { buildBranchGeometry } from '../src/band';
 
 function okMulti(t: number, ds: { d: number; occluded?: boolean }[]): InstantSolution {
-  const spots = ds.map(({ d, occluded = false }) => ({ lat: 24.0, lon: 121.0 + d / 100000, d, occluded }));
+  const spots = ds.map(({ d, occluded = false }) => ({ lat: 24.0, lon: 121.0 + d / 100000, d, occluded, bodyAlt: 5 }));
   return {
     t,
     az: 270,

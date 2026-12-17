@@ -6,7 +6,14 @@ import type { ElevationSampler } from '../src/dem';
 import { bodySample, sampleDay, type BodyKind } from '../src/ephemeris';
 import { destination, type LatLon } from '../src/geo';
 import { SEARCH_RANGES, shareUrl, type ShareState } from '../src/share';
-import { observerSightline, solveInstant, type AlignMode, type InstantSolution } from '../src/solver';
+import {
+  bodyAltFrom,
+  observerSightline,
+  solveInstant,
+  type AlignMode,
+  type InstantSolution,
+  type Spot,
+} from '../src/solver';
 import { isoDateInTz, shiftIsoDate, tzAt, tzOffsetMs, zonedDayWindow } from '../src/time';
 
 export const DEFAULT_BASE = 'https://howish.github.io/alignment-spot/';
@@ -98,16 +105,26 @@ export interface TraceEntry {
   az: number;
   alt: number;
   semidia: number;
-  spot: { lat: number; lon: number; d_m: number; occluded: boolean };
-  crossings?: { lat: number; lon: number; d_m: number; occluded: boolean }[];
+  spot: SpotOut;
+  crossings?: SpotOut[];
   approximate?: true;
 }
 
-const spotOut = (s: { lat: number; lon: number; d: number; occluded: boolean }) => ({
+interface SpotOut {
+  lat: number;
+  lon: number;
+  d_m: number;
+  occluded: boolean;
+  /** body altitude seen from this spot, deg */
+  body_alt: number;
+}
+
+const spotOut = (s: Spot): SpotOut => ({
   lat: r(s.lat, 6),
   lon: r(s.lon, 6),
   d_m: r(s.d, 1),
   occluded: s.occluded,
+  body_alt: r(s.bodyAlt, 4),
 });
 
 export function buildTrace(sols: InstantSolution[], tz: string, all: boolean): TraceEntry[] {
@@ -196,6 +213,7 @@ export interface WhenEvent {
   miss_deg: number;
   abs_miss_deg: number;
   az: number;
+  /** body altitude seen from the observer, deg */
   body_alt: number;
   semidia: number;
   /** any part of the disk overlaps the tip at this instant */
@@ -224,7 +242,8 @@ export async function whenCmd(opts: WhenOpts, dem: ElevationSampler) {
   const cfg0 = configFor(base);
   const sl = await observerSightline(cfg0, opts.at, dem);
   const range = opts.rangeM ?? rangeCovering(sl.d);
-  const cfg = { ...cfg0, maxDistance: Math.max(range, sl.d + 2 * cfg0.step) };
+  // reach well past the observer so the cross-check also finds spots behind them
+  const cfg = { ...cfg0, maxDistance: Math.max(range, sl.d + 20000) };
   const structElev = sl.baseElev; // same DEM call the worker makes for the ephemeris observer
 
   const sample = (ms: number) =>
@@ -255,7 +274,9 @@ export async function whenCmd(opts: WhenOpts, dem: ElevationSampler) {
       const t = (lo + hi) / 2;
       const b = sample(t);
       if (b.alt <= cfg.minBodyAlt) continue;
-      const ref = opts.mode === 'bottom-touch' ? b.alt - b.semidia : b.alt;
+      // body as the observer sees it (same frame conversion as the solver)
+      const altObs = bodyAltFrom(b, sl.d, cfg.refraction);
+      const ref = opts.mode === 'bottom-touch' ? altObs - b.semidia : altObs;
       const miss = ref - sl.tipAlt;
 
       // cross-check with the app's own per-instant solve along this ray
@@ -273,9 +294,9 @@ export async function whenCmd(opts: WhenOpts, dem: ElevationSampler) {
         miss_deg: r(miss, 4),
         abs_miss_deg: r(Math.abs(miss), 4),
         az: r(b.az, 4),
-        body_alt: r(b.alt, 4),
+        body_alt: r(altObs, 4),
         semidia: r(b.semidia, 4),
-        disk_touches_tip: Math.abs(b.alt - sl.tipAlt) <= b.semidia,
+        disk_touches_tip: Math.abs(altObs - sl.tipAlt) <= b.semidia,
         blocked: sl.occluded,
         app_spot_offset_m: offset,
         share_url: shareUrl(opts.base, {

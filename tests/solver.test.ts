@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { ElevationSampler } from '../src/dem';
 import { bodySample, sampleDay, type BodySample } from '../src/ephemeris';
 import { apparentAltitude, distanceM, normalizeAz } from '../src/geo';
-import { DEFAULT_CONFIG, solveDay, solveDayHeights, solveInstant, solveInstantHeights, type SolverConfig } from '../src/solver';
+import {
+  bodyAltFrom,
+  DEFAULT_CONFIG,
+  solveDay,
+  solveDayHeights,
+  solveInstant,
+  solveInstantHeights,
+  type SolverConfig,
+} from '../src/solver';
 
 const STRUCT = { lat: 24.0, lon: 121.0, height: 100 };
 const cfg: SolverConfig = { ...DEFAULT_CONFIG, structure: STRUCT };
@@ -119,10 +127,11 @@ describe('terrain effects', () => {
   });
 
   it('returns ok with null tolerance when only the disk edge is out of range', async () => {
-    // center mode, body alt 0.3: the center crossing (~15 km) and upper-edge
-    // crossing exist, but the lower edge (0.05 deg) never gets that low
-    // within 30 km -> tolerance must degrade to null, not lie.
-    const sol = await solveInstant({ ...cfg, mode: 'center' }, body(0.3), flat);
+    // center mode, body alt 0.45 at the structure: the center and upper-edge
+    // crossings exist, but the lower edge (0.2 deg, sinking d/R with
+    // distance) stays below the tip everywhere within 30 km — the gap is
+    // smallest near 33 km -> tolerance must degrade to null, not lie.
+    const sol = await solveInstant({ ...cfg, mode: 'center' }, body(0.45), flat);
     expect(sol.status).toBe('ok');
     expect(sol.tolerance).toBeNull();
   });
@@ -174,16 +183,18 @@ describe('end-to-end with real ephemeris', () => {
     const sol = await solveInstant(cfg, usable!, flat);
     expect(sol.status).toBe('ok');
     // invertibility: at the returned distance, the tip's apparent altitude
-    // must equal the moon's lower limb altitude (bottom-touch mode)
+    // must equal the moon's lower limb altitude as seen from that spot
+    // (bottom-touch mode)
     const tipAlt = apparentAltitude(cfg.eyeHeight, STRUCT.height, sol.spot!.d);
-    expect(tipAlt).toBeCloseTo(usable!.alt - usable!.semidia, 2);
+    expect(tipAlt).toBeCloseTo(bodyAltFrom(usable!, sol.spot!.d, true) - usable!.semidia, 2);
+    expect(sol.spot!.bodyAlt).toBeCloseTo(bodyAltFrom(usable!, sol.spot!.d, true), 9);
     // and the spot must sit on the back-azimuth ray
     expect(distanceM(STRUCT, sol.spot!)).toBeCloseTo(sol.spot!.d, 0);
   });
 
   it('moon semidiameter feeds the tolerance band width', async () => {
     const moon = bodySample('moon', new Date('2026-06-10T12:00:00Z'), STRUCT.lat, STRUCT.lon, 0, true);
-    const fake: BodySample = { ...moon, alt: 5, az: 270 };
+    const fake: BodySample = { ...moon, alt: 5, altGeo: 5, az: 270 };
     const sol = await solveInstant(cfg, fake, flat);
     expect(sol.status).toBe('ok');
     expect(sol.tolerance!.dMax - sol.tolerance!.dMin).toBeGreaterThan(50);

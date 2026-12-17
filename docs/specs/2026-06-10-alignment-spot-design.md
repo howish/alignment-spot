@@ -39,9 +39,15 @@ web-native.
 Runs in a Web Worker. For each sample time `t` (1-min steps across the day's
 window where the body is above the horizon):
 
-1. Compute body topocentric azimuth `Az(t)` and refracted altitude `h(t)` at
-   the structure's location (observer-to-structure distance ≤ 30 km makes the
-   per-position difference negligible, even for the moon: < 0.005°).
+1. Compute body topocentric azimuth `Az(t)` and geometric altitude at the
+   structure's location, then convert to each candidate observer's frame:
+   `h(t, d) = refract(h_geo(t) − d/R)`. An observer on the back-azimuth great
+   circle has its vertical tilted by the central angle d/R (0.27° at 30 km,
+   ~1° at 110 km — NOT negligible; the original "≤ 30 km is negligible" note
+   only covered parallax). Azimuth needs no correction: meridian convergence
+   rotates the bearing to the structure and the body's azimuth equally. The
+   moon's residual parallax is ≈ d·sin(h)/D_moon, ≲ 0.0006° for any real
+   alignment (d·tan h ≈ tip height). Amended 2026-12-17.
 2. Target apparent altitude of the structure tip:
    - mode `bottom-touch` (default): `h_tip = h(t) − semidiameter(t)` so the
      disk's lower limb sits on the tip
