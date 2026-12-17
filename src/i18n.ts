@@ -32,6 +32,9 @@ const dict = {
     syncNow: '跳到現在時刻',
     unlockPin: '解除鎖定',
     lockedHint: '目標已鎖定，點地圖不會移動',
+    share: '分享',
+    linkCopied: '已複製連結',
+    copyFailed: '複製失敗，請直接複製網址',
   },
   ja: {
     appName: 'Alignment Spot',
@@ -64,6 +67,9 @@ const dict = {
     syncNow: '今の時刻に合わせる',
     unlockPin: '固定を解除',
     lockedHint: 'ターゲット固定中・タップしても動かない',
+    share: '共有',
+    linkCopied: 'リンクをコピーしました',
+    copyFailed: 'コピー失敗・アドレスバーから共有して',
   },
   en: {
     appName: 'Alignment Spot',
@@ -96,6 +102,9 @@ const dict = {
     syncNow: 'Jump to current time',
     unlockPin: 'Unlock target',
     lockedHint: 'Target locked — map taps won’t move it',
+    share: 'Share',
+    linkCopied: 'Link copied',
+    copyFailed: 'Copy failed — share the address bar URL',
   },
 } as const;
 

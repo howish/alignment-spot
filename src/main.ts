@@ -4,6 +4,7 @@ import { getLang, LANGS, setLang, t } from './i18n';
 import { createMap } from './map';
 import type { InstantSolution } from './solver';
 import { wireSearch } from './search';
+import { decodeShare, encodeShare, type ShareState } from './share';
 import { isoDate, isoDateInTz, shiftIsoDate, tzAt, zonedDayWindow } from './time';
 import type { SolveRequest } from './worker';
 import SolverWorker from './worker?worker';
@@ -89,7 +90,101 @@ function loadState(): AppState {
 }
 
 const state = loadState();
-const saveState = () => localStorage.setItem('state', JSON.stringify(state));
+
+// A share link overrides the stored state for this session. Nothing is
+// written back to localStorage until the user actually interacts, so merely
+// opening someone's link never clobbers your own saved view.
+const urlState = decodeShare(location.hash);
+const openedFromLink = Object.keys(urlState).length > 0;
+if (openedFromLink) {
+  Object.assign(state, urlState);
+  if (urlState.structure && !urlState.camera) {
+    state.camera = { lng: urlState.structure.lon, lat: urlState.structure.lat, zoom: 11 };
+  }
+  state.height = Math.min(state.height, state.barMax);
+  if (!state.structure) state.locked = false;
+}
+let persist = !openedFromLink;
+if (!persist) {
+  for (const type of ['pointerdown', 'keydown', 'wheel']) {
+    window.addEventListener(type, () => (persist = true), { capture: true, once: true });
+  }
+}
+
+const saveState = () => {
+  if (persist) localStorage.setItem('state', JSON.stringify(state));
+  scheduleUrlSync();
+};
+
+// --- share link ---------------------------------------------------------------
+// The address bar always carries the current view (debounced replaceState),
+// so copying it from the browser works as well as the share pill.
+
+let lastHash = '';
+let urlTimer: ReturnType<typeof setTimeout> | null = null;
+
+function currentShare(): Partial<ShareState> {
+  const c = mapH.map.getCenter();
+  return {
+    ...(state.structure ? { structure: state.structure } : {}),
+    height: state.height,
+    barMax: state.barMax,
+    kind: state.kind,
+    mode: state.mode,
+    date: state.date,
+    ...(state.timeOfDayMin !== null ? { timeOfDayMin: state.timeOfDayMin } : {}),
+    eyeHeight: state.eyeHeight,
+    refraction: state.refraction,
+    maxDistance: state.maxDistance,
+    locked: state.locked,
+    camera: { lng: c.lng, lat: c.lat, zoom: mapH.map.getZoom() },
+  };
+}
+
+function writeUrl(): void {
+  if (urlTimer) clearTimeout(urlTimer);
+  urlTimer = null;
+  lastHash = `#${encodeShare(currentShare())}`;
+  if (location.hash !== lastHash) history.replaceState(null, '', lastHash);
+}
+
+function scheduleUrlSync(): void {
+  if (urlTimer) clearTimeout(urlTimer);
+  urlTimer = setTimeout(writeUrl, 300);
+}
+
+// a different link pasted into this tab: start over from it
+window.addEventListener('hashchange', () => {
+  if (location.hash !== lastHash) location.reload();
+});
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+function toast(msg: string): void {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 1800);
+}
+
+async function shareView(): Promise<void> {
+  writeUrl();
+  const url = location.href;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: t('appName'), url });
+      return;
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return; // user closed the sheet
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast(t('linkCopied'));
+  } catch {
+    toast(t('copyFailed'));
+  }
+}
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -249,6 +344,8 @@ mapH.map.on('moveend', () => {
   map: mapH.map,
   zoom: () => mapH.map.getZoom(),
   okCount: () => okIdx.length,
+  state: () => JSON.parse(JSON.stringify(state)),
+  selectedMs: () => currentSelectedMs(),
 };
 
 // --- rendering --------------------------------------------------------------
@@ -431,6 +528,8 @@ function applyStaticText(): void {
   syncLock();
   $('now-btn').title = t('syncNow');
   $('now-btn').setAttribute('aria-label', t('syncNow'));
+  $('share-btn').title = t('share');
+  $('share-btn').setAttribute('aria-label', t('share'));
   ($('search-input') as unknown as HTMLInputElement).placeholder = t('searchPlaceholder');
   $('height-value').title = t('structureHeight');
   $('sun-btn').textContent = `☀️ ${t('sun')}`;
@@ -522,6 +621,8 @@ function wire(): void {
     saveState();
     requestSolve();
   });
+
+  $('share-btn').addEventListener('click', () => void shareView());
 
   $('lock-btn').addEventListener('click', () => {
     if (!state.structure) return; // nothing to lock yet
@@ -633,6 +734,7 @@ if (state.structure) {
   pendingFocusT = anchorMs; // land the slider on the remembered time
   requestSolve();
 }
+scheduleUrlSync();
 
 if ('serviceWorker' in navigator && !import.meta.env.DEV) {
   navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
