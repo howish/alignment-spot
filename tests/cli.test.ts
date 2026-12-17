@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
@@ -87,6 +87,39 @@ describe('CLI solve == app solver', () => {
   });
 });
 
+describe('CLI output edge cases', () => {
+  it('warns (and reports in JSON) when --tip-asl is below the DEM ground', async () => {
+    const dem = createTileSampler(stubLoader);
+    const ground = (await dem(24, 121))!;
+    const { height: _h, ...rest } = common;
+    const res = await solveCmd({ ...rest, tipAsl: ground - 50, date: DATE, stepMin: 60, all: false }, dem);
+    expect(res.target.height_m).toBe(1);
+    expect(res.warnings).toHaveLength(1);
+    expect(res.warnings[0]).toMatch(/below the DEM ground.*clamped to 1 m/);
+    const ok = await solveCmd({ ...rest, tipAsl: ground + 300, date: DATE, stepMin: 60, all: false }, dem);
+    expect(ok.warnings).toEqual([]);
+    expect(ok.target.height_m).toBeCloseTo(300, 0);
+  });
+
+  it('share links only carry search ranges the app offers', async () => {
+    const dem = createTileSampler(stubLoader);
+    const w = await whenCmd(
+      { ...common, rangeM: 40000, at: { lat: 24.05, lon: 121.05 }, from: DATE, to: DATE, limit: 3 },
+      dem,
+    );
+    expect(w.events.length).toBeGreaterThan(0);
+    for (const e of w.events) expect(decodeShare(new URL(e.share_url).hash).maxDistance).toBe(50000);
+    expect(new URL(w.events[0].share_url).hash).toContain('km=50');
+    const s = await solveCmd({ ...common, rangeM: 40000, date: DATE, stepMin: 60, all: false }, dem);
+    expect(new URL(s.share_url).hash).toContain('km=50');
+  });
+
+  it('refuses a non-positive step instead of looping forever', async () => {
+    const dem = createTileSampler(stubLoader);
+    await expect(solveCmd({ ...common, date: DATE, stepMin: 0, all: false }, dem)).rejects.toThrow(/stepMin/);
+  });
+});
+
 describe('Node tile loader', () => {
   const dir = mkdtempSync(join(tmpdir(), 'alignspot-test-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -122,6 +155,26 @@ describe('Node tile loader', () => {
     expect(b![5]).toBeCloseTo(42);
     expect(calls).toBe(1);
     expect(stats).toEqual({ fetched: 1, cached: 1, failed: 0 });
+  });
+
+  it('still uses a downloaded tile when the cache cannot be written, warning once', async () => {
+    const blocker = join(dir, 'blocker');
+    writeFileSync(blocker, 'not a dir'); // mkdir under a file fails
+    const fakeFetch = (async () => new Response(new Uint8Array(pngFor(77)))) as unknown as typeof fetch;
+    const stats = { fetched: 0, cached: 0, failed: 0, cacheWriteFailed: 0 };
+    const errors: string[] = [];
+    const load = createNodeTileLoader({
+      cacheDir: join(blocker, 'cache'),
+      fetchImpl: fakeFetch,
+      stats,
+      onCacheWriteError: (e) => errors.push(e.message),
+    });
+    const a = await load(12, 3, 4);
+    const b = await load(12, 3, 5);
+    expect(a![0]).toBeCloseTo(77);
+    expect(b![0]).toBeCloseTo(77);
+    expect(stats).toMatchObject({ fetched: 2, failed: 0, cacheWriteFailed: 2 });
+    expect(errors).toHaveLength(1);
   });
 
   it('returns null on a failed fetch', async () => {

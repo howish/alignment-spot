@@ -70,13 +70,26 @@ export function rangeCovering(d: number): number {
   return SEARCH_RANGES.find((x) => x >= d + 100) ?? SEARCH_RANGES[SEARCH_RANGES.length - 1];
 }
 
+/** the app's range option for a share link: smallest offered range ≥ `m`, capped at the largest */
+export function appRange(m: number): number {
+  return SEARCH_RANGES.find((x) => x >= m) ?? SEARCH_RANGES[SEARCH_RANGES.length - 1];
+}
+
 export async function resolveHeight(opts: CommonOpts, dem: ElevationSampler) {
   const ground = await structureElevation(dem, opts.target.lat, opts.target.lon);
+  const warnings: string[] = [];
   let height: number;
-  if (opts.tipAsl !== undefined) height = Math.max(1, opts.tipAsl - ground);
-  else if (opts.height !== undefined) height = opts.height;
+  if (opts.tipAsl !== undefined) {
+    height = opts.tipAsl - ground;
+    if (height < 1) {
+      warnings.push(
+        `--tip-asl ${opts.tipAsl} m is ${height < 0 ? 'below' : 'within 1 m of'} the DEM ground at the target (${r(ground, 1)} m); height clamped to 1 m (tip ${r(ground + 1, 1)} m)`,
+      );
+      height = 1;
+    }
+  } else if (opts.height !== undefined) height = opts.height;
   else throw new Error('need --height or --tip-asl');
-  return { ground_elev_m: r(ground, 1), height_m: r(height, 1), tip_asl_m: r(ground + height, 1), height };
+  return { ground_elev_m: r(ground, 1), height_m: r(height, 1), tip_asl_m: r(ground + height, 1), height, warnings };
 }
 
 export interface TraceEntry {
@@ -113,6 +126,7 @@ export function buildTrace(sols: InstantSolution[], tz: string, all: boolean): T
 }
 
 export async function solveCmd(opts: SolveOpts, dem: ElevationSampler) {
+  if (!(opts.stepMin > 0)) throw new Error('stepMin must be > 0');
   const tz = tzAt(opts.target.lat, opts.target.lon);
   const h = await resolveHeight(opts, dem);
   const { startMs, endMs } = zonedDayWindow(opts.date, tz);
@@ -147,12 +161,13 @@ export async function solveCmd(opts: SolveOpts, dem: ElevationSampler) {
     ...(selected ? { timeOfDayMin: minuteOfDay(selected.t_ms, tz) } : {}),
     eyeHeight: opts.eye,
     refraction: opts.refraction,
-    maxDistance: SEARCH_RANGES.find((x) => x >= req.maxDistance!) ?? SEARCH_RANGES[SEARCH_RANGES.length - 1],
+    maxDistance: appRange(req.maxDistance!),
     locked: true,
     camera: { lat: opts.target.lat, lng: opts.target.lon, zoom: zoomFor(opts.target.lat, 2.2 * (far || 10000)) },
   };
   return {
     command: 'solve',
+    warnings: h.warnings,
     timezone: tz,
     target: { lat: opts.target.lat, lon: opts.target.lon, ...omitHeight(h) },
     body: opts.kind,
@@ -169,7 +184,7 @@ export async function solveCmd(opts: SolveOpts, dem: ElevationSampler) {
   };
 }
 
-const omitHeight = ({ height: _h, ...rest }: Awaited<ReturnType<typeof resolveHeight>>) => rest;
+const omitHeight = ({ height: _h, warnings: _w, ...rest }: Awaited<ReturnType<typeof resolveHeight>>) => rest;
 
 const wrap180 = (a: number) => ((((a + 180) % 360) + 360) % 360) - 180;
 
@@ -273,7 +288,7 @@ export async function whenCmd(opts: WhenOpts, dem: ElevationSampler) {
           timeOfDayMin: minuteOfDay(t, tz),
           eyeHeight: opts.eye,
           refraction: opts.refraction,
-          maxDistance: range,
+          maxDistance: appRange(range),
           locked: true,
           camera,
         }),
@@ -283,6 +298,7 @@ export async function whenCmd(opts: WhenOpts, dem: ElevationSampler) {
   events.sort((a, b) => a.abs_miss_deg - b.abs_miss_deg);
   return {
     command: 'when',
+    warnings: h.warnings,
     timezone: tz,
     target: { lat: opts.target.lat, lon: opts.target.lon, ...omitHeight(h) },
     observer: {
