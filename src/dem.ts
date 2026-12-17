@@ -1,11 +1,11 @@
 // Elevation sampling from AWS Terrain Tiles (terrarium encoding).
 // Pure math helpers are exported separately so they can be unit-tested in
-// node; the fetch/decode path needs a browser (OffscreenCanvas) context.
+// node; tile loading is injected (browser: OffscreenCanvas, CLI: Node PNG).
 
 export const DEM_ZOOM = 12; // ~38 m/px at the equator; plenty for a 50 m march
 export const DEM_ZOOM_FAR = 10; // ~153 m/px; used beyond ~25 km where it's ample
 export const TILE_SIZE = 256;
-const TILE_URL = (z: number, x: number, y: number) =>
+export const TILE_URL = (z: number, x: number, y: number) =>
   `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 
 /** terrarium RGB -> elevation in meters */
@@ -48,10 +48,25 @@ export type ElevationSampler = (lat: number, lon: number, coarse?: boolean) => P
 /** decoded tiles kept in RAM; 128 × 256 KB ≈ 32 MB ceiling (100 km rays span more tiles) */
 const MAX_CACHED_TILES = 128;
 
-export function createTileSampler(fetchImpl: typeof fetch = fetch): ElevationSampler {
-  const tiles = new Map<string, Promise<Float32Array | null>>();
+/**
+ * Loads one terrarium tile as a TILE_SIZE² elevation grid, or null when it
+ * can't be had. Injectable so the sampler runs in a worker (canvas decode)
+ * and in Node (the CLI's PNG decoder + disk cache) with identical sampling.
+ */
+export type TileLoader = (z: number, x: number, y: number) => Promise<Float32Array | null>;
 
-  async function loadTile(z: number, x: number, y: number): Promise<Float32Array | null> {
+/** Decode RGBA pixels (4 bytes per pixel, row-major) into an elevation grid. */
+export function decodeTerrarium(rgba: ArrayLike<number>, size = TILE_SIZE): Float32Array {
+  const grid = new Float32Array(size * size);
+  for (let i = 0; i < grid.length; i++) {
+    grid[i] = terrariumToElev(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]);
+  }
+  return grid;
+}
+
+/** Browser/worker loader: fetch the PNG and decode it via OffscreenCanvas. */
+export function createBrowserTileLoader(fetchImpl: typeof fetch = fetch): TileLoader {
+  return async (z, x, y) => {
     try {
       const res = await fetchImpl(TILE_URL(z, x, y));
       if (!res.ok) return null;
@@ -59,16 +74,16 @@ export function createTileSampler(fetchImpl: typeof fetch = fetch): ElevationSam
       const canvas = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
       const ctx = canvas.getContext('2d')!;
       ctx.drawImage(bitmap, 0, 0);
-      const { data } = ctx.getImageData(0, 0, TILE_SIZE, TILE_SIZE);
-      const grid = new Float32Array(TILE_SIZE * TILE_SIZE);
-      for (let i = 0; i < grid.length; i++) {
-        grid[i] = terrariumToElev(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
-      }
-      return grid;
+      return decodeTerrarium(ctx.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data);
     } catch {
       return null;
     }
-  }
+  };
+}
+
+export function createTileSampler(loadTileImpl?: TileLoader): ElevationSampler {
+  const tiles = new Map<string, Promise<Float32Array | null>>();
+  const loadTile = loadTileImpl ?? createBrowserTileLoader();
 
   return async (lat, lon, coarse = false) => {
     const zoom = coarse ? DEM_ZOOM_FAR : DEM_ZOOM;
